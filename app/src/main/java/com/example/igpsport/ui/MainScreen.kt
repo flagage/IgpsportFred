@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -107,6 +109,11 @@ fun MainScreen(vm: SyncViewModel) {
                     OutlinedButton({ withBlePermission(vm::toggleScan) }, enabled = !ui.syncing) {
                         Text(if (ui.scanning) "Arrêter le scan" else "Rechercher un compteur")
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(ui.showAllDevices, vm::setShowAll)
+                        Text("Afficher tous les appareils Bluetooth")
+                    }
+                    if (ui.scanning && ui.devices.isEmpty()) Text("Recherche… (compteur allumé, non connecté à l'app iGPSPORT)")
                     ui.devices.forEach { d ->
                         TextButton({ vm.selectDevice(d) }, Modifier.fillMaxWidth()) { Text("${d.name}  (${d.address})  ${d.rssi} dBm") }
                     }

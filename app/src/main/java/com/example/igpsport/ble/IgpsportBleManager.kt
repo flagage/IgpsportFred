@@ -43,7 +43,7 @@ class IgpsportBleManager(private val context: Context) {
         val SUFFIXES = listOf("8e", "9e", "7e", "6e")
         const val ACTIVITY_SUFFIX = "7e"
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-        val NAME_PREFIXES = listOf("BSC", "IGS", "IGPSPORT")
+        val NAME_KEYWORDS = listOf("BSC", "IGS", "IGPSPORT", "100MAX")
 
         fun service(s: String) = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca$s")
         fun rx(s: String) = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca$s")
@@ -75,13 +75,19 @@ class IgpsportBleManager(private val context: Context) {
     private var descriptorWaiter: CompletableDeferred<Unit>? = null
     private var writeWaiter: CompletableDeferred<Unit>? = null
 
-    fun scan(): Flow<ScannedDevice> = callbackFlow {
+    /** With [showAll], every BLE device is reported (useful when the meter's name is unexpected). */
+    fun scan(showAll: Boolean = false): Flow<ScannedDevice> = callbackFlow {
         val scanner = adapter?.bluetoothLeScanner ?: throw BleException("Bluetooth indisponible ou désactivé")
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val name = result.scanRecord?.deviceName ?: result.device.name ?: return
-                if (NAME_PREFIXES.any { name.uppercase().startsWith(it) }) {
-                    trySend(ScannedDevice(name, result.device.address, result.rssi))
+                val name = result.scanRecord?.deviceName ?: result.device.name
+                val normalized = name?.uppercase()?.replace(" ", "").orEmpty()
+                val hasUart = result.scanRecord?.serviceUuids.orEmpty().any { u ->
+                    u.uuid.toString().startsWith("6e400001-b5a3-f393-e0a9-e50e24dcca")
+                }
+                val matches = NAME_KEYWORDS.any { normalized.contains(it) } || hasUart
+                if (showAll || matches) {
+                    trySend(ScannedDevice(name ?: "(sans nom)", result.device.address, result.rssi))
                 }
             }
 

@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
 
 data class SyncUiState(
     val scanning: Boolean = false,
+    val showAllDevices: Boolean = false,
     val devices: List<ScannedDevice> = emptyList(),
     val selectedAddress: String? = null,
     val syncing: Boolean = false,
@@ -103,6 +104,8 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
 
     fun disconnectStrava() = viewModelScope.launch { store.clearTokens(); log("Strava déconnecté") }
 
+    fun setShowAll(v: Boolean) = _ui.update { it.copy(showAllDevices = v) }
+
     fun toggleScan() {
         if (scanJob?.isActive == true) {
             scanJob?.cancel()
@@ -111,7 +114,8 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
         }
         _ui.update { it.copy(scanning = true, devices = emptyList()) }
         scanJob = viewModelScope.launch {
-            ble.scan()
+            log("Scan BLE démarré" + if (_ui.value.showAllDevices) " (tous les appareils)" else "")
+            ble.scan(_ui.value.showAllDevices)
                 .catch { log("Scan : ${it.message}") }
                 .collect { d ->
                     _ui.update { s -> s.copy(devices = (s.devices.filter { it.address != d.address } + d).sortedByDescending { it.rssi }) }
