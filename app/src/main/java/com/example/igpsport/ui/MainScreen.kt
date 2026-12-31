@@ -106,6 +106,12 @@ fun MainScreen(vm: SyncViewModel) {
                             BleState.READY -> "connecté"
                         } + (ui.selectedAddress?.let { "  ·  $it" } ?: ""),
                     )
+                    if (ui.selectedAddress != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button({ withBlePermission(vm::connect) }, enabled = !ui.syncing && bleState != BleState.CONNECTING) { Text("Connecter") }
+                            if (bleState == BleState.READY) TextButton(vm::disconnectDevice) { Text("Déconnecter") }
+                        }
+                    }
                     OutlinedButton({ withBlePermission(vm::toggleScan) }, enabled = !ui.syncing) {
                         Text(if (ui.scanning) "Arrêter le scan" else "Rechercher un compteur")
                     }

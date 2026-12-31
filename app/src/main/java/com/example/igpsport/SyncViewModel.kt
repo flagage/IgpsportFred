@@ -129,6 +129,33 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(selectedAddress = d.address, scanning = false) }
         viewModelScope.launch { store.saveDevice(d.address) }
         log("Compteur sélectionné : ${d.name}")
+        connect()
+    }
+
+    /** Opens the GATT link (services, MTU, notifications) so the user can check it works. */
+    fun connect() {
+        val address = _ui.value.selectedAddress ?: return
+        if (_ui.value.syncing) return
+        viewModelScope.launch {
+            setStatus("Connexion au compteur…")
+            log("Connexion BLE à $address")
+            try {
+                ble.connect(address)
+                setStatus("Compteur connecté")
+                log("Compteur connecté (services et notifications activés)")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setStatus("Connexion impossible : ${e.message}")
+                log("Connexion échouée : ${e.message}")
+            }
+        }
+    }
+
+    fun disconnectDevice() {
+        if (_ui.value.syncing) return
+        ble.disconnect()
+        log("Compteur déconnecté")
     }
 
     fun sync() {
