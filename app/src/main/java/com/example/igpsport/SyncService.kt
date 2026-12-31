@@ -9,7 +9,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 
-/** Keeps the process alive (foreground, connectedDevice) while a BLE → Strava sync is running. */
+/** Keeps the process alive (foreground, connectedDevice) while a BLE sync is running. */
 class SyncService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -23,7 +23,7 @@ class SyncService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         val notification = builder
             .setContentTitle("Synchronisation du compteur")
-            .setContentText("Transfert Bluetooth et envoi vers Strava…")
+            .setContentText("Transfert Bluetooth…")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
             .build()

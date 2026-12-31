@@ -10,10 +10,7 @@ import com.example.igpsport.ble.IgpsportBleManager
 import com.example.igpsport.ble.ScannedDevice
 import com.example.igpsport.data.AppStore
 import com.example.igpsport.data.HistoryEntry
-import com.example.igpsport.data.StravaConfig
-import com.example.igpsport.strava.StravaApiClient
-import com.example.igpsport.strava.TokenManager
-import com.example.igpsport.strava.UploadResult
+import com.example.igpsport.strava.UploadQueue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,11 +20,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class SyncUiState(
     val scanning: Boolean = false,
@@ -37,22 +33,22 @@ data class SyncUiState(
     val syncing: Boolean = false,
     val status: String = "Prêt",
     val progress: Float? = null,
-    val authUrl: String? = null,
     val pendingCount: Int = 0,
+    /** Files offered to the Strava import page; non-null while it is open. */
+    val uploading: List<File>? = null,
+    val supplied: List<File> = emptyList(),
+    val confirmUpload: Boolean = false,
     val logs: List<String> = emptyList(),
 )
 
 class SyncViewModel(app: Application) : AndroidViewModel(app) {
     private val store = AppStore(app)
-    private val http = OkHttpClient.Builder().callTimeout(120, TimeUnit.SECONDS).build()
-    private val tokens = TokenManager(store, http)
-    private val strava = StravaApiClient(app, tokens, http)
+    private val queue = UploadQueue(File(app.filesDir, "pending"))
     private val ble = IgpsportBleManager(app)
 
-    private val _ui = MutableStateFlow(SyncUiState(pendingCount = strava.pending().size))
+    private val _ui = MutableStateFlow(SyncUiState(pendingCount = queue.list().size))
     val ui: StateFlow<SyncUiState> = _ui
 
-    val config: StateFlow<StravaConfig> = store.stravaConfig.stateIn(viewModelScope, SharingStarted.Eagerly, StravaConfig())
     val history: StateFlow<List<HistoryEntry>> = store.history.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val bleState: StateFlow<BleState> = ble.state
 
@@ -71,38 +67,31 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(logs = (it.logs + line).takeLast(300)) }
     }
 
-    fun saveCredentials(clientId: String, secret: String) = viewModelScope.launch {
-        store.saveCredentials(clientId, secret)
-        log("Identifiants Strava enregistrés")
+    fun openUpload() {
+        val files = queue.list().map { it.second }
+        if (files.isNotEmpty()) _ui.update { it.copy(uploading = files, supplied = emptyList()) }
     }
 
-    fun startStravaAuth() = viewModelScope.launch {
-        runCatching { tokens.authorizationUrl() }
-            .onSuccess { url -> _ui.update { it.copy(authUrl = url) } }
-            .onFailure { log("Strava : ${it.message}") }
-    }
+    fun onFilesSupplied(files: List<File>) = _ui.update { it.copy(supplied = files) }
 
-    fun cancelAuth() = _ui.update { it.copy(authUrl = null) }
+    /** The page gives no reliable success signal, so ask the user when files were handed over. */
+    fun closeUpload() = _ui.update { it.copy(uploading = null, confirmUpload = it.supplied.isNotEmpty()) }
 
-    /** Called by the WebView for each navigation; returns true when the URL was the redirect. */
-    fun onAuthNavigation(url: String): Boolean {
-        val code = try {
-            if (!url.startsWith(TokenManager.REDIRECT_URI)) return false
-            tokens.extractCode(url)
-        } catch (e: Exception) {
-            log(e.message ?: "Autorisation refusée")
-            null
+    fun confirmUpload(sent: Boolean) {
+        val files = _ui.value.supplied
+        _ui.update { it.copy(confirmUpload = false, supplied = emptyList()) }
+        if (!sent) return
+        viewModelScope.launch {
+            for (file in files) {
+                val ts = file.nameWithoutExtension.toLong()
+                store.markSynced(ts)
+                queue.remove(ts)
+                log("$ts : Envoyé")
+                store.addHistory(HistoryEntry(ts, activityName(ts), "Envoyé", System.currentTimeMillis()))
+            }
+            _ui.update { it.copy(pendingCount = queue.list().size) }
         }
-        _ui.update { it.copy(authUrl = null) }
-        if (code != null) viewModelScope.launch {
-            runCatching { tokens.exchangeCode(code) }
-                .onSuccess { log("Strava connecté") }
-                .onFailure { log("Échange du code échoué : ${it.message}") }
-        }
-        return true
     }
-
-    fun disconnectStrava() = viewModelScope.launch { store.clearTokens(); log("Strava déconnecté") }
 
     fun setShowAll(v: Boolean) = _ui.update { it.copy(showAllDevices = v) }
 
@@ -176,7 +165,7 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 ble.disconnect()
                 app.stopService(serviceIntent)
-                _ui.update { it.copy(syncing = false, progress = null, pendingCount = strava.pending().size) }
+                _ui.update { it.copy(syncing = false, progress = null, pendingCount = queue.list().size) }
             }
         }
     }
@@ -184,11 +173,6 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
     private fun setStatus(s: String) = _ui.update { it.copy(status = s) }
 
     private suspend fun runSync() {
-        if (config.value.tokens == null) {
-            setStatus("Connectez d'abord Strava")
-            return
-        }
-        flushPending()
         val address = _ui.value.selectedAddress ?: run { setStatus("Sélectionnez un compteur"); return }
         scanJob?.cancel()
 
@@ -198,7 +182,7 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
 
         setStatus("Lecture de la liste des activités…")
         val synced = store.syncedFiles.first()
-        val queued = strava.pending().map { it.first.toString() }.toSet()
+        val queued = queue.list().map { it.first.toString() }.toSet()
         val all = ble.listActivities()
         val fresh = all.filter { it.timestamp.toString() !in synced && it.timestamp.toString() !in queued }
         log("${all.size} activité(s) sur le compteur, ${fresh.size} nouvelle(s)")
@@ -207,50 +191,11 @@ class SyncViewModel(app: Application) : AndroidViewModel(app) {
             setStatus("Téléchargement ${i + 1}/${fresh.size}")
             log("Téléchargement de ${entry.timestamp} (${entry.fileSize} octets)")
             val bytes = ble.downloadActivity(entry.timestamp)
-            handleUpload(entry.timestamp, bytes, "${i + 1}/${fresh.size}")
+            queue.add(entry.timestamp, bytes)
+            store.addHistory(HistoryEntry(entry.timestamp, activityName(entry.timestamp), "À envoyer", System.currentTimeMillis()))
+            _ui.update { it.copy(pendingCount = queue.list().size) }
         }
         setStatus(if (fresh.isEmpty()) "Rien de nouveau" else "Synchronisation terminée")
-    }
-
-    private suspend fun flushPending() {
-        for ((ts, file) in strava.pending()) {
-            setStatus("Renvoi d'une activité en attente…")
-            val result = strava.upload(file.readBytes(), "$ts.fit", activityName(ts))
-            if (result is UploadResult.Offline) {
-                log("Toujours hors ligne : ${result.reason}")
-                return
-            }
-            finish(ts, result)
-            strava.removePending(ts)
-        }
-    }
-
-    private suspend fun handleUpload(ts: Long, bytes: ByteArray, label: String) {
-        setStatus("Envoi vers Strava $label")
-        val result = try {
-            strava.upload(bytes, "$ts.fit", activityName(ts))
-        } catch (e: com.example.igpsport.strava.StravaAuthException) {
-            UploadResult.Offline(e.message ?: "authentification")
-        }
-        if (result is UploadResult.Offline) {
-            strava.savePending(ts, bytes)
-            log("Hors ligne, $ts mis en file d'attente (${result.reason})")
-            store.addHistory(HistoryEntry(ts, activityName(ts), "En attente", System.currentTimeMillis()))
-        } else {
-            finish(ts, result)
-        }
-    }
-
-    private suspend fun finish(ts: Long, result: UploadResult) {
-        val (label, done) = when (result) {
-            UploadResult.Created -> "Envoyé" to true
-            UploadResult.Duplicate -> "Déjà sur Strava" to true
-            is UploadResult.Rejected -> "Refusé (${result.reason})" to false
-            is UploadResult.Offline -> "En attente" to false
-        }
-        if (done) store.markSynced(ts)
-        log("$ts : $label")
-        store.addHistory(HistoryEntry(ts, activityName(ts), label, System.currentTimeMillis()))
     }
 
     override fun onCleared() {
