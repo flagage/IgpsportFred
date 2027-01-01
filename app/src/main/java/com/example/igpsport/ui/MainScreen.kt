@@ -120,8 +120,8 @@ fun MainScreen(vm: SyncViewModel) {
                     Text(ui.status, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Ink)
                     if (ui.syncing) {
                         val p = ui.progress
-                        if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Orange, trackColor = Color(0xFFD5D8DE))
-                        else LinearProgressIndicator({ p }, Modifier.fillMaxWidth(), color = Orange, trackColor = Color(0xFFD5D8DE))
+                        if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Orange, trackColor = Color(0xFF4A4F58))
+                        else LinearProgressIndicator({ p }, Modifier.fillMaxWidth(), color = Orange, trackColor = Color(0xFF4A4F58))
                     }
                     if (ui.pendingCount > 0) {
                         Text("${ui.pendingCount} fichier(s) à envoyer")
