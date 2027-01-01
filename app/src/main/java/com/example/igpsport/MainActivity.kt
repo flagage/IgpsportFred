@@ -5,10 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import com.example.igpsport.ui.AppTheme
 import com.example.igpsport.ui.MainScreen
+import com.example.igpsport.ui.Page
 
 class MainActivity : ComponentActivity() {
     private val vm: SyncViewModel by viewModels()
@@ -16,8 +17,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(Modifier.safeDrawingPadding()) { MainScreen(vm) }
+            AppTheme {
+                Surface(Modifier.safeDrawingPadding(), color = Page) { MainScreen(vm) }
             }
         }
     }

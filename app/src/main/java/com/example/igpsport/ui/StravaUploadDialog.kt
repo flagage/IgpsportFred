@@ -55,12 +55,13 @@ fun StravaUploadDialog(files: List<File>, onSupplied: (List<File>) -> Unit, onDi
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onDismiss) { Text("Fermer") }
-                    TextButton({ webView?.loadUrl(UPLOAD_URL) }) { Text("Page d'import") }
+                    LinkButton(onDismiss) { Text("Fermer") }
+                    LinkButton({ webView?.loadUrl(UPLOAD_URL) }) { Text("Page d'import") }
                 }
                 Text(
                     "Connectez-vous par e-mail, touchez « Choisir un fichier », puis enregistrez l'activité.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Ink,
                 )
                 AndroidView(
                     factory = { ctx ->
